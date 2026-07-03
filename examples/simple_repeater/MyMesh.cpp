@@ -980,6 +980,11 @@ void MyMesh::begin(FILESYSTEM *fs) {
                      radio_driver.getRxBoostedGainMode() ? "Enabled" : "Disabled");
   board.setLoRaFemLnaEnabled(_prefs.radio_fem_rxgain);
 
+#ifdef WITH_WIFI
+  if (!netstore::load(_fs, _net_prefs)) _net_prefs.setDefaults();
+  _wifi.begin(_net_prefs);
+#endif
+
   updateAdvertTimer();
   updateFloodAdvertTimer();
 
@@ -1269,14 +1274,82 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, char *command, char *reply
       sendNodeDiscoverReq();
       strcpy(reply, "OK - Discover sent");
     }
+#ifdef WITH_WIFI
+  } else if (handleNetSetGet(command, reply)) {
+    // handled a wifi.*/api.*/ingest.*/push.* config key
+#endif
   } else{
     _cli.handleCommand(sender_timestamp, command, reply);  // common CLI commands
   }
 }
 
+#ifdef WITH_WIFI
+bool MyMesh::handleNetSetGet(const char* command, char* reply) {
+  // SET keys (validated, then persisted)
+  if (memcmp(command, "set wifi.ssid ", 14) == 0) {
+    const char* v = command + 14;
+    if (!netcfg::validSsid(v)) { strcpy(reply, "Error: bad SSID"); return true; }
+    strncpy(_net_prefs.wifi_ssid, v, sizeof(_net_prefs.wifi_ssid) - 1);
+    _net_prefs.wifi_ssid[sizeof(_net_prefs.wifi_ssid) - 1] = 0;
+    netstore::save(_fs, _net_prefs); strcpy(reply, "OK - reboot to apply"); return true;
+  }
+  if (memcmp(command, "set wifi.pwd ", 13) == 0) {
+    const char* v = command + 13;
+    if (!netcfg::validWifiPassword(v)) { strcpy(reply, "Error: bad password"); return true; }
+    strncpy(_net_prefs.wifi_pwd, v, sizeof(_net_prefs.wifi_pwd) - 1);
+    _net_prefs.wifi_pwd[sizeof(_net_prefs.wifi_pwd) - 1] = 0;
+    netstore::save(_fs, _net_prefs); strcpy(reply, "OK - reboot to apply"); return true;
+  }
+  if (memcmp(command, "set wifi.enabled ", 17) == 0) {
+    _net_prefs.wifi_enabled = (atoi(command + 17) != 0) ? 1 : 0;
+    netstore::save(_fs, _net_prefs); strcpy(reply, "OK - reboot to apply"); return true;
+  }
+  if (memcmp(command, "set api.token ", 14) == 0) {
+    const char* v = command + 14;
+    if (!netcfg::validToken(v)) { strcpy(reply, "Error: token 16-64 printable"); return true; }
+    strncpy(_net_prefs.api_token, v, sizeof(_net_prefs.api_token) - 1);
+    _net_prefs.api_token[sizeof(_net_prefs.api_token) - 1] = 0;
+    netstore::save(_fs, _net_prefs); strcpy(reply, "OK"); return true;
+  }
+  if (memcmp(command, "set ingest.url ", 15) == 0) {
+    const char* v = command + 15;
+    if (!netcfg::validIngestUrl(v)) { strcpy(reply, "Error: bad URL"); return true; }
+    strncpy(_net_prefs.ingest_url, v, sizeof(_net_prefs.ingest_url) - 1);
+    _net_prefs.ingest_url[sizeof(_net_prefs.ingest_url) - 1] = 0;
+    netstore::save(_fs, _net_prefs); strcpy(reply, "OK"); return true;
+  }
+  if (memcmp(command, "set ingest.token ", 17) == 0) {
+    const char* v = command + 17;
+    if (!netcfg::validToken(v)) { strcpy(reply, "Error: token 16-64 printable"); return true; }
+    strncpy(_net_prefs.ingest_token, v, sizeof(_net_prefs.ingest_token) - 1);
+    _net_prefs.ingest_token[sizeof(_net_prefs.ingest_token) - 1] = 0;
+    netstore::save(_fs, _net_prefs); strcpy(reply, "OK"); return true;
+  }
+  if (memcmp(command, "set push.interval ", 18) == 0) {
+    long s = atol(command + 18);
+    if (!netcfg::validPushInterval(s)) { strcpy(reply, "Error: 15-3600 secs"); return true; }
+    _net_prefs.push_interval_secs = (uint16_t)s;
+    netstore::save(_fs, _net_prefs); strcpy(reply, "OK"); return true;
+  }
+  // GET keys (secrets masked)
+  if (memcmp(command, "get wifi.ssid", 13) == 0)   { sprintf(reply, "> %s", _net_prefs.wifi_ssid); return true; }
+  if (memcmp(command, "get wifi.pwd", 12) == 0)    { sprintf(reply, "> %s", _net_prefs.wifi_pwd[0] ? "(set)" : "(empty)"); return true; }
+  if (memcmp(command, "get wifi.enabled", 16) == 0){ sprintf(reply, "> %d", _net_prefs.wifi_enabled); return true; }
+  if (memcmp(command, "get wifi.ip", 11) == 0)     { sprintf(reply, "> %s", _wifi.ip()); return true; }
+  if (memcmp(command, "get api.token", 13) == 0)   { sprintf(reply, "> %s", _net_prefs.api_token[0] ? "(set)" : "(empty)"); return true; }
+  if (memcmp(command, "get ingest.url", 14) == 0)  { sprintf(reply, "> %s", _net_prefs.ingest_url); return true; }
+  if (memcmp(command, "get ingest.token", 16) == 0){ sprintf(reply, "> %s", _net_prefs.ingest_token[0] ? "(set)" : "(empty)"); return true; }
+  if (memcmp(command, "get push.interval", 17) == 0){ sprintf(reply, "> %d", _net_prefs.push_interval_secs); return true; }
+  return false;
+}
+#endif
+
 void MyMesh::loop() {
 #ifdef WITH_BRIDGE
   bridge.loop();
+#endif
+#ifdef WITH_WIFI
+  _wifi.loop();
 #endif
 
   mesh::Mesh::loop();

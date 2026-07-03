@@ -35,6 +35,13 @@
 #include <helpers/RegionMap.h>
 #include "RateLimiter.h"
 
+#ifdef WITH_WIFI
+  #include <helpers/net/NetPrefs.h>
+  #include <helpers/net/NetPrefsStore.h>
+  #include <helpers/net/NetConfigValidate.h>
+  #include <helpers/esp32/WiFiManager.h>
+#endif
+
 #ifdef WITH_BRIDGE
 extern AbstractBridge* bridge;
 #endif
@@ -103,6 +110,11 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks {
   unsigned long pending_discover_until;
   bool region_load_active;
   unsigned long dirty_contacts_expiry;
+#ifdef WITH_WIFI
+  NetPrefs _net_prefs;
+  WiFiManager _wifi;
+  bool handleNetSetGet(const char* command, char* reply);   // returns true if handled
+#endif
 #if MAX_NEIGHBOURS
   NeighbourInfo neighbours[MAX_NEIGHBOURS];
 #endif
