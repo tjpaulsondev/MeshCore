@@ -144,15 +144,19 @@ uint8_t MyMesh::handleLoginReq(const mesh::Identity& sender, const uint8_t* secr
   return 13;  // reply length
 }
 
-uint8_t MyMesh::handleAnonRegionsReq(const mesh::Identity& sender, uint32_t sender_timestamp, const uint8_t* data) {
+uint8_t MyMesh::handleAnonRegionsReq(const mesh::Identity& sender, uint32_t sender_timestamp, const uint8_t* data, size_t data_len) {
   if (anon_limiter.allow(rtc_clock.getCurrentTime())) {
     // request data has: {reply-path-len}{reply-path}
-    reply_path_len = *data & 63;
-    reply_path_hash_size = (*data >> 6) + 1;
+    if (data_len < 1) return 0;               // need the reply-path-len byte
+    uint8_t path_len_byte = *data;
     data++;
-
-    memcpy(reply_path, data, ((uint8_t)reply_path_len) * reply_path_hash_size);
-    // data += (uint8_t)reply_path_len * reply_path_hash_size;
+    size_t copied = 0;
+    if (!mesh::Packet::copyPathChecked(reply_path, sizeof(reply_path),
+                                       data, data_len - 1, path_len_byte, &copied)) {
+      return 0;                               // malformed reply path -> drop
+    }
+    reply_path_len = path_len_byte & 63;
+    reply_path_hash_size = (path_len_byte >> 6) + 1;
 
     memcpy(reply_data, &sender_timestamp, 4);   // prefix with sender_timestamp, like a tag
     uint32_t now = getRTCClock()->getCurrentTime();
@@ -163,15 +167,19 @@ uint8_t MyMesh::handleAnonRegionsReq(const mesh::Identity& sender, uint32_t send
   return 0;
 }
 
-uint8_t MyMesh::handleAnonOwnerReq(const mesh::Identity& sender, uint32_t sender_timestamp, const uint8_t* data) {
+uint8_t MyMesh::handleAnonOwnerReq(const mesh::Identity& sender, uint32_t sender_timestamp, const uint8_t* data, size_t data_len) {
   if (anon_limiter.allow(rtc_clock.getCurrentTime())) {
     // request data has: {reply-path-len}{reply-path}
-    reply_path_len = *data & 63;
-    reply_path_hash_size = (*data >> 6) + 1;
+    if (data_len < 1) return 0;               // need the reply-path-len byte
+    uint8_t path_len_byte = *data;
     data++;
-
-    memcpy(reply_path, data, ((uint8_t)reply_path_len) * reply_path_hash_size);
-    // data += (uint8_t)reply_path_len * reply_path_hash_size;
+    size_t copied = 0;
+    if (!mesh::Packet::copyPathChecked(reply_path, sizeof(reply_path),
+                                       data, data_len - 1, path_len_byte, &copied)) {
+      return 0;                               // malformed reply path -> drop
+    }
+    reply_path_len = path_len_byte & 63;
+    reply_path_hash_size = (path_len_byte >> 6) + 1;
 
     memcpy(reply_data, &sender_timestamp, 4);   // prefix with sender_timestamp, like a tag
     uint32_t now = getRTCClock()->getCurrentTime();
@@ -183,15 +191,19 @@ uint8_t MyMesh::handleAnonOwnerReq(const mesh::Identity& sender, uint32_t sender
   return 0;
 }
 
-uint8_t MyMesh::handleAnonClockReq(const mesh::Identity& sender, uint32_t sender_timestamp, const uint8_t* data) {
+uint8_t MyMesh::handleAnonClockReq(const mesh::Identity& sender, uint32_t sender_timestamp, const uint8_t* data, size_t data_len) {
   if (anon_limiter.allow(rtc_clock.getCurrentTime())) {
     // request data has: {reply-path-len}{reply-path}
-    reply_path_len = *data & 63;
-    reply_path_hash_size = (*data >> 6) + 1;
+    if (data_len < 1) return 0;               // need the reply-path-len byte
+    uint8_t path_len_byte = *data;
     data++;
-
-    memcpy(reply_path, data, ((uint8_t)reply_path_len) * reply_path_hash_size);
-    // data += (uint8_t)reply_path_len * reply_path_hash_size;
+    size_t copied = 0;
+    if (!mesh::Packet::copyPathChecked(reply_path, sizeof(reply_path),
+                                       data, data_len - 1, path_len_byte, &copied)) {
+      return 0;                               // malformed reply path -> drop
+    }
+    reply_path_len = path_len_byte & 63;
+    reply_path_hash_size = (path_len_byte >> 6) + 1;
 
     memcpy(reply_data, &sender_timestamp, 4);   // prefix with sender_timestamp, like a tag
     uint32_t now = getRTCClock()->getCurrentTime();
@@ -578,11 +590,11 @@ void MyMesh::onAnonDataRecv(mesh::Packet *packet, const uint8_t *secret, const m
     if (data[4] == 0 || data[4] >= ' ') {   // is password, ie. a login request
       reply_len = handleLoginReq(sender, secret, timestamp, &data[4], packet->isRouteFlood());
     } else if (data[4] == ANON_REQ_TYPE_REGIONS && packet->isRouteDirect()) {
-      reply_len = handleAnonRegionsReq(sender, timestamp, &data[5]);
+      reply_len = handleAnonRegionsReq(sender, timestamp, &data[5], len >= 5 ? len - 5 : 0);
     } else if (data[4] == ANON_REQ_TYPE_OWNER && packet->isRouteDirect()) {
-      reply_len = handleAnonOwnerReq(sender, timestamp, &data[5]);
+      reply_len = handleAnonOwnerReq(sender, timestamp, &data[5], len >= 5 ? len - 5 : 0);
     } else if (data[4] == ANON_REQ_TYPE_BASIC && packet->isRouteDirect()) {
-      reply_len = handleAnonClockReq(sender, timestamp, &data[5]);
+      reply_len = handleAnonClockReq(sender, timestamp, &data[5], len >= 5 ? len - 5 : 0);
     } else {
       reply_len = 0;  // unknown/invalid request type
     }
