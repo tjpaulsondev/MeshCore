@@ -34,6 +34,20 @@ uint8_t Packet::copyPath(uint8_t* dest, const uint8_t* src, uint8_t path_len) {
   return path_len;
 }
 
+bool Packet::copyPathChecked(uint8_t* dest, size_t dest_cap, const uint8_t* src,
+                             size_t src_len, uint8_t path_len_byte, size_t* out_bytes) {
+  if (out_bytes) *out_bytes = 0;
+  if (!isValidPathLen(path_len_byte)) return false;          // reserved size or > MAX_PATH_SIZE
+  uint8_t hash_count = path_len_byte & 63;
+  uint8_t hash_size = (path_len_byte >> 6) + 1;
+  size_t bl = (size_t)hash_count * hash_size;
+  if (bl > dest_cap) return false;                           // would overflow destination
+  if (bl > src_len) return false;                            // would over-read source
+  memcpy(dest, src, bl);
+  if (out_bytes) *out_bytes = bl;
+  return true;
+}
+
 int Packet::getRawLength() const {
   return 2 + getPathByteLen() + payload_len + (hasTransportCodes() ? 4 : 0);
 }
@@ -64,18 +78,24 @@ uint8_t Packet::writeTo(uint8_t dest[]) const {
 
 bool Packet::readFrom(const uint8_t src[], uint8_t len) {
   uint8_t i = 0;
+  if (len < 1) return false;
   header = src[i++];
   if (hasTransportCodes()) {
+    if ((size_t)i + 4 > len) return false;   // truncated transport codes
     memcpy(&transport_codes[0], &src[i], 2); i += 2;
     memcpy(&transport_codes[1], &src[i], 2); i += 2;
   } else {
     transport_codes[0] = transport_codes[1] = 0;
   }
+  if (i >= len) return false;                 // no room for path_len byte
   path_len = src[i++];
   if (!isValidPathLen(path_len)) return false;   // bad encoding
 
-  uint8_t bl = getPathByteLen();
-  memcpy(path, &src[i], bl); i += bl;
+  size_t bl = 0;
+  if (!copyPathChecked(path, sizeof(path), &src[i], (size_t)(len - i), (uint8_t)path_len, &bl)) {
+    return false;                              // truncated / oversized path
+  }
+  i += (uint8_t)bl;
 
   if (i >= len) return false;   // bad encoding
   payload_len = len - i;

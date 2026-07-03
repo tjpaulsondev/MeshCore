@@ -86,6 +86,15 @@ public:
   static size_t writePath(uint8_t* dest, const uint8_t* src, uint8_t path_len);  // returns byte length written
   static bool isValidPathLen(uint8_t path_len);
 
+  /**
+   * \brief  Safely copy an encoded path from a received buffer.
+   * \returns true only if path_len_byte is valid AND the encoded byte length
+   *          fits dest_cap AND src_len; sets *out_bytes to copied length.
+   *          On any failure returns false, sets *out_bytes = 0, writes nothing.
+   */
+  static bool copyPathChecked(uint8_t* dest, size_t dest_cap, const uint8_t* src,
+                              size_t src_len, uint8_t path_len_byte, size_t* out_bytes);
+
   void markDoNotRetransmit() { header = 0xFF; }
   bool isMarkedDoNotRetransmit() const { return header == 0xFF; }
 
